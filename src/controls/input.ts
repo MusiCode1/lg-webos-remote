@@ -49,12 +49,21 @@ export async function connectToInputSocket(remote: WebOSRemote): Promise<void> {
 
         const onClose = () => {
             console.log('Input socket closed');
+            reject(new Error('Input socket closed'));
             if (remote.inputWs === inputWs) {
                 remote.inputWs = null;
             }
         };
 
-        inputWs.addEventListener('open', onOpen);
+        if (proxyUrl) {
+            // דרך הפרוקסי, פתיחת השקע מולו עוד לא אומרת שהוא מחובר לטלוויזיה.
+            // פקודה שנשלחת לפני proxy_connected הולכת לאיבוד.
+            inputWs.addEventListener('message', (event: MessageEvent) => {
+                if (String(event.data).includes('"proxy_connected"')) onOpen();
+            });
+        } else {
+            inputWs.addEventListener('open', onOpen);
+        }
         inputWs.addEventListener('error', onError);
         inputWs.addEventListener('close', onClose);
     });
