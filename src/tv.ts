@@ -1,0 +1,77 @@
+import { buildButton, readVolume, type Payload, type Volume } from './core/index.js';
+import { WebOSError } from './errors.js';
+
+export type MediaAction = 'play' | 'pause' | 'stop' | 'rewind' | 'fastForward';
+
+export interface LaunchOptions {
+  contentId?: string;
+  params?: Payload;
+}
+
+export interface Tv {
+  readonly key: string;
+  /** Resolves on local close, abort, or loss of either socket. */
+  readonly closed: Promise<void>;
+  close(): void;
+  call(uri: string, payload?: Payload): Promise<Payload>;
+  press(name: string): Promise<void>;
+  volume(): Promise<Volume>;
+  setVolume(volume: number): Promise<void>;
+  volumeUp(): Promise<void>;
+  volumeDown(): Promise<void>;
+  setMute(mute: boolean): Promise<void>;
+  media(action: MediaAction): Promise<void>;
+  launch(id: string, options?: LaunchOptions): Promise<void>;
+  closeApp(id: string): Promise<void>;
+  foregroundApp(): Promise<Payload>;
+  listApps(): Promise<Payload[]>;
+  sendText(text: string): Promise<void>;
+  sendEnter(): Promise<void>;
+  sendDelete(): Promise<void>;
+  toast(message: string): Promise<void>;
+  screenshot(): Promise<string>;
+  turnOff(): Promise<void>;
+}
+
+interface TvConnection {
+  key: string;
+  closed: Promise<void>;
+  close(): void;
+  request(uri: string, payload?: Payload, allowClose?: boolean): Promise<Payload>;
+  button(text: string): void;
+}
+
+export function createTv({ key, closed, close, request, button }: TvConnection): Tv {
+  const command = async (uri: string, payload?: Payload) => { await request(`ssap://${uri}`, payload); };
+  return {
+    key,
+    closed,
+    close,
+    call: (uri, payload) => request(uri, payload),
+    async press(name) { button(buildButton(name)); },
+    async volume() { return readVolume(await request('ssap://audio/getVolume')); },
+    setVolume: (volume) => command('audio/setVolume', { volume: Math.max(0, Math.min(100, volume)) }),
+    volumeUp: () => command('audio/volumeUp'),
+    volumeDown: () => command('audio/volumeDown'),
+    setMute: (mute) => command('audio/setMute', { mute }),
+    media: (action) => command(`media.controls/${action}`),
+    launch: (id, options) => command('system.launcher/launch', { ...options, id }),
+    closeApp: (id) => command('system.launcher/close', { id }),
+    foregroundApp: () => request('ssap://com.webos.applicationManager/getForegroundAppInfo'),
+    async listApps() {
+      const { apps } = await request('ssap://com.webos.applicationManager/listApps');
+      if (!Array.isArray(apps)) throw new WebOSError('The TV did not return an app list');
+      return apps;
+    },
+    sendText: (text) => command('com.webos.service.ime/insertText', { text, replace: 0 }),
+    sendEnter: () => command('com.webos.service.ime/sendEnterKey'),
+    sendDelete: () => command('com.webos.service.ime/deleteCharacters', { count: 1 }),
+    toast: (message) => command('system.notifications/createToast', { message }),
+    async screenshot() {
+      const { imageUri } = await request('ssap://tv/executeOneShot');
+      if (typeof imageUri !== 'string' || !imageUri) throw new WebOSError('The TV did not return a screenshot URL');
+      return imageUri;
+    },
+    async turnOff() { await request('ssap://system/turnOff', undefined, true); }
+  };
+}

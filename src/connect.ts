@@ -1,0 +1,276 @@
+import { buildRegister, buildRequest, readMessage, refusal, registeredKey, type Message, type Payload } from './core/index.js';
+import { PairingError, RefusedError, UnreachableError, WebOSError } from './errors.js';
+import type { Ports, Socket, SocketKind } from './ports.js';
+import { createTv, type Tv } from './tv.js';
+
+const CONNECT_TIMEOUT = 12_000;
+const PAIRING_TIMEOUT = 60_000;
+const REQUEST_TIMEOUT = 5_000;
+const POINTER_URI = 'ssap://com.webos.service.networkinput/getPointerInputSocket';
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+export interface ConnectOptions {
+  key?: string;
+  onPrompt?: () => void;
+  /** Cancels setup or closes the connected session. */
+  signal?: AbortSignal;
+  /** Defaults to 5000 ms per command. */
+  requestTimeout?: number;
+  /** Override the transport or clock. */
+  ports?: Partial<Ports>;
+}
+
+type Registration = {
+  id: string;
+  prompt?: () => void;
+  prompted: boolean;
+  resolve(key: string): void;
+};
+
+type Pending = {
+  cancel(): void;
+  resolve(payload: Payload): void;
+  reject(reason: unknown): void;
+  allowClose: boolean;
+};
+
+function controlUrl(host: string): URL {
+  // Accept DNS names, IPv4, and bare or bracketed IPv6 addresses.
+  const name = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  const url = new URL(`wss://${name}:3001`);
+  if (url.port !== '3001' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new WebOSError('Expected a TV host name or IP address');
+  }
+  return url;
+}
+
+function pointerUrl(value: unknown, control: URL): string {
+  if (typeof value !== 'string') throw new WebOSError('The TV did not return a pointer socket URL');
+  const url = new URL(value);
+  if (!['ws:', 'wss:'].includes(url.protocol) || url.username || url.password) {
+    throw new WebOSError('The TV returned an invalid pointer socket URL');
+  }
+  // The pointer socket belongs to the same TV, even if it reports a different name.
+  url.hostname = control.hostname;
+  return url.href;
+}
+
+export function createRemote(defaults: Ports) {
+  return async function connect(host: string, options: ConnectOptions = {}): Promise<Tv> {
+    options.signal?.throwIfAborted();
+    const timeout = options.requestTimeout ?? REQUEST_TIMEOUT;
+    if (!Number.isFinite(timeout) || timeout <= 0) throw new RangeError('requestTimeout must be positive');
+    const url = controlUrl(host);
+    const connection = new Connection({ ...defaults, ...options.ports }, timeout, options.signal);
+    try {
+      return await connection.start(url, options);
+    } catch (error) {
+      connection.close(error);
+      throw error;
+    }
+  };
+}
+
+
+class Connection {
+  #control?: Socket;
+  #pointer?: Socket;
+  #stageReject?: (reason: unknown) => void;
+  #registration?: Registration;
+  #startupTimer?: () => void;
+  #pending = new Map<string, Pending>();
+  #sequence = 0;
+  #ended = false;
+  #reason: unknown;
+  #closed = deferred<void>();
+  #abort = () => this.close(this.signal?.reason);
+
+  constructor(private ports: Ports, private requestTimeout: number, private signal?: AbortSignal) {
+    signal?.addEventListener('abort', this.#abort, { once: true });
+  }
+
+  async start(url: URL, options: ConnectOptions): Promise<Tv> {
+    this.#arm(CONNECT_TIMEOUT, () => new UnreachableError('The TV did not answer during connection'));
+    await this.#dial(url.href, 'control');
+    this.#ensureOpen();
+    const key = await this.#register(options);
+
+    this.#ensureOpen();
+    this.#arm(CONNECT_TIMEOUT, () => new UnreachableError('The pointer socket did not connect'));
+    const pointer = await this.#request(POINTER_URI);
+    this.#ensureOpen();
+    await this.#dial(pointerUrl(pointer.socketPath, url), 'pointer');
+    this.#ensureOpen();
+    this.#startupTimer?.();
+    this.#startupTimer = undefined;
+
+    return createTv({
+      key,
+      closed: this.#closed.promise,
+      close: () => this.close(),
+      request: (uri, payload, allowClose) => this.#request(uri, payload, allowClose),
+      button: (text) => {
+        this.#ensureOpen();
+        try {
+          this.#pointer!.send(text);
+        } catch (cause) {
+          const error = new UnreachableError('Could not send to the pointer socket', { cause });
+          this.close(error);
+          throw error;
+        }
+      }
+    });
+  }
+
+  #ensureOpen() {
+    if (this.#ended) throw this.#reason;
+  }
+
+  #arm(ms: number, error: () => WebOSError) {
+    this.#startupTimer?.();
+    this.#startupTimer = this.ports.clock.after(ms, () => this.close(error()));
+  }
+
+  #dial(url: string, kind: SocketKind): Promise<void> {
+    const { promise, resolve, reject } = deferred<void>();
+    this.#stageReject = reject;
+    try {
+      const socket = this.ports.webSocket(url, kind, {
+        ready: () => {
+          if (this.#stageReject !== reject) return;
+          this.#stageReject = undefined;
+          resolve();
+        },
+        message: (text) => {
+          if (kind === 'control') this.#receive(text);
+        },
+        closed: (cause) => this.close(new UnreachableError(`The ${kind} socket closed`, { cause }), true)
+      });
+      // A custom factory may have aborted the signal while constructing the socket.
+      if (this.#ended) socket.close();
+      else if (kind === 'control') this.#control = socket;
+      else this.#pointer = socket;
+    } catch (cause) {
+      this.close(new UnreachableError(`Could not open the ${kind} socket`, { cause }));
+    }
+    return promise;
+  }
+
+  #register({ key, onPrompt }: ConnectOptions): Promise<string> {
+    const { promise, resolve, reject } = deferred<string>();
+    const id = this.#nextId();
+    this.#stageReject = reject;
+    this.#registration = { id, prompt: onPrompt, prompted: false, resolve };
+    try {
+      this.#control!.send(buildRegister(id, key));
+    } catch (cause) {
+      this.close(new UnreachableError('Could not send the registration request', { cause }));
+    }
+    return promise;
+  }
+
+  #receive(text: string) {
+    if (this.#ended) return;
+    const message = readMessage(text);
+    if (!message) return;
+
+    const registration = this.#registration;
+    if (registration && (!message.id || message.id === registration.id)) {
+      this.#readRegistration(message, registration);
+      return;
+    }
+
+    if (!message.id || (message.type !== 'response' && message.type !== 'error')) return;
+    const pending = this.#pending.get(message.id);
+    if (!pending) return;
+    this.#pending.delete(message.id);
+    pending.cancel();
+    const denied = refusal(message);
+    if (denied) pending.reject(new RefusedError(denied));
+    else pending.resolve(message.payload ?? {});
+  }
+
+  #readRegistration(message: Message, registration: Registration) {
+    const denied = refusal(message);
+    if (denied) {
+      this.close(new RefusedError(denied));
+      return;
+    }
+    if (message.type === 'registered') {
+      const key = registeredKey(message);
+      if (!key) {
+        this.close(new PairingError('The TV registered without returning a key'));
+        return;
+      }
+      this.#registration = undefined;
+      this.#stageReject = undefined;
+      registration.resolve(key);
+    } else if (message.payload?.pairingType === 'PROMPT' && !registration.prompted) {
+      registration.prompted = true;
+      this.#arm(PAIRING_TIMEOUT, () => new PairingError('On-screen approval timed out'));
+      try {
+        registration.prompt?.();
+      } catch (error) {
+        this.close(error);
+      }
+    }
+  }
+
+  #nextId(): string {
+    return `webos-${++this.#sequence}`;
+  }
+
+  async #request(uri: string, payload?: Payload, allowClose = false): Promise<Payload> {
+    this.#ensureOpen();
+    const { promise, resolve, reject } = deferred<Payload>();
+    const id = this.#nextId();
+    const message = buildRequest(id, uri, payload);
+    const cancel = this.ports.clock.after(this.requestTimeout, () => {
+      this.#pending.delete(id);
+      reject(new UnreachableError(`The TV did not answer ${uri} within ${this.requestTimeout} ms`));
+    });
+    this.#pending.set(id, { cancel, resolve, reject, allowClose });
+    try {
+      this.#control!.send(message);
+    } catch (cause) {
+      this.close(new UnreachableError('Could not send to the control socket', { cause }));
+    }
+    return promise;
+  }
+
+  close(reason: unknown = new UnreachableError('The connection is closed'), peerClosed = false) {
+    if (this.#ended) return;
+    this.#ended = true;
+    this.#reason = reason;
+    this.signal?.removeEventListener('abort', this.#abort);
+    this.#startupTimer?.();
+    this.#startupTimer = undefined;
+    this.#stageReject?.(reason);
+    this.#stageReject = undefined;
+    this.#registration = undefined;
+    for (const pending of this.#pending.values()) {
+      pending.cancel();
+      if (peerClosed && pending.allowClose) pending.resolve({});
+      else pending.reject(reason);
+    }
+    this.#pending.clear();
+    for (const socket of [this.#control, this.#pointer]) {
+      try {
+        socket?.close();
+      } catch {
+        // A transport failure must not prevent the other socket from closing.
+      }
+    }
+    this.#control = this.#pointer = undefined;
+    this.#closed.resolve();
+  }
+}
