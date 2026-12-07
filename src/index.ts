@@ -1,6 +1,7 @@
 import { EventEmitter } from 'eventemitter3';
 import { getWebSocketImplementation, type AnyWebSocket } from './platform';
-import { REGISTRATION_PAYLOAD } from './constants';
+import { buildRegister, readMessage } from './core';
+export * from './core';
 export * from './types';
 import type { WebOSMessage, WebOSResponse, VolumeStatus, ForegroundAppInfo, ProxyConnectedMessage } from './types';
 import * as audio from './controls/audio';
@@ -127,17 +128,8 @@ export class WebOSRemote extends EventEmitter<WebOSRemoteEvents> {
      * @private
      */
     private register() {
-        const payload = {
-            ...REGISTRATION_PAYLOAD,
-            pairingType: "PROMPT",
-            'client-key': this.config.clientKey ?? undefined,
-        };
-
-        // We use sendRaw here because register has a special response handling
-        this.sendRaw({
-            type: 'register',
-            payload: payload
-        });
+        // התשובה לרישום מגיעה כהודעה נפרדת, ולא כתשובה לבקשה
+        this.sendRaw(buildRegister(this.config.clientKey));
     }
 
     /**
@@ -178,14 +170,11 @@ export class WebOSRemote extends EventEmitter<WebOSRemoteEvents> {
                 return;
             }
 
-            // Handle other types of messages
-            if (message.type === 'registered') {
-                const clientKey = message.payload?.['client-key'];
-                if (clientKey) {
-                    this.config.clientKey = clientKey;
-                    this.emit('registered', clientKey);
-                }
-            } else if (message.payload?.pairingType === 'PROMPT') {
+            const meaning = readMessage(message);
+            if (meaning.kind === 'registered') {
+                this.config.clientKey = meaning.key;
+                this.emit('registered', meaning.key);
+            } else if (meaning.kind === 'prompt') {
                 this.emit('prompt');
             }
         } catch (error) {
