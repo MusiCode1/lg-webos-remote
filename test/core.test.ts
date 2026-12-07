@@ -1,0 +1,39 @@
+import { expect, test } from 'bun:test';
+import { buildButton, buildRegister, buildRequest, readMessage, readVolume, refusal, registeredKey } from '../src/core/index.js';
+
+test('registration keeps the unsigned manifest and omits an absent key', () => {
+  const registration = JSON.parse(buildRegister('register-1'));
+  expect(registration).toMatchObject({
+    id: 'register-1',
+    type: 'register',
+    payload: { pairingType: 'PROMPT', forcePairing: false, manifest: { manifestVersion: 1 } }
+  });
+  expect(registration.payload.manifest.permissions).toContain('CONTROL_INPUT_TEXT');
+  expect(registration.payload.manifest).not.toHaveProperty('signed');
+  expect(registration.payload).not.toHaveProperty('client-key');
+  expect(JSON.parse(buildRegister('register-1', 'saved')).payload['client-key']).toBe('saved');
+  expect(registeredKey(readMessage('{"type":"registered","payload":{"client-key":"saved"}}')!)).toBe('saved');
+});
+
+test('parses valid envelopes and ignores malformed or unrelated data', () => {
+  for (const data of ['bad JSON', 'null', '[]', '{}', '{"type":5}']) {
+    expect(readMessage(data)).toBeUndefined();
+  }
+  expect(refusal(readMessage('{"type":"response","payload":{"returnValue":false,"errorText":"No"}}')!)).toBe('No');
+  expect(refusal(readMessage('{"type":"error","error":"403 Pairing rejected"}')!)).toBe('403 Pairing rejected');
+  expect(refusal(readMessage('{"type":"response","payload":{"returnValue":true}}')!)).toBeUndefined();
+});
+
+test('encodes requests and pointer buttons', () => {
+  expect(JSON.parse(buildRequest('request-1', 'ssap://test', { test: true }))).toEqual({
+    id: 'request-1', type: 'request', uri: 'ssap://test', payload: { test: true }
+  });
+  expect(buildButton('HOME')).toBe('type:button\nname:HOME\n\n');
+  expect(() => buildButton('HOME\n')).toThrow(RangeError);
+});
+
+test('reads legacy and nested volume reports', () => {
+  expect(readVolume({ volume: 12, muted: true })).toEqual({ volume: 12, muted: true });
+  expect(readVolume({ volumeStatus: { volume: 0, muteStatus: false } })).toEqual({ volume: 0, muted: false });
+  expect(readVolume({ volume: -1, mute: true })).toEqual({ volume: null, muted: true });
+});
