@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync, statSync } from 'node:fs';
+import { request } from 'node:http';
 import { createServer } from 'node:https';
 import { promisify } from 'node:util';
 import { WebSocketServer } from 'ws';
@@ -43,6 +44,13 @@ try {
   await new Promise((resolve) => server.close(resolve));
 }
 
+/** What the demo answers when the browser used this name for it. */
+async function statusFor(port, host) {
+  const [response] = await once(request({ host: '127.0.0.1', port, headers: { host } }).end(), 'response');
+  response.resume();
+  return response.statusCode;
+}
+
 async function checkDemo() {
   const demo = spawn('node_modules/.bin/lg-webos-remote', { env: { ...process.env, PORT: '0', KEYS_FILE: 'keys.json' }, stdio: ['ignore', 'pipe', 'inherit'] });
   try {
@@ -52,6 +60,9 @@ async function checkDemo() {
     const post = (action, body) => fetch(`${address}/api/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     assert.match(await (await fetch(address)).text(), /lg-webos-remote demo/);
     assert.equal((await post('press', { button: 'HOME' })).status, 502);
+    const { port } = new URL(address);
+    assert.equal(await statusFor(port, `192.168.1.5:${port}`), 200);
+    assert.equal(await statusFor(port, 'example.com'), 403);
 
     await post('connect', { host: '127.0.0.1' });
     let state;

@@ -13,13 +13,13 @@ Version 0.1.0 uses ESM and TypeScript. It supports Node.js 22.12 or later, Bun, 
 
 ## Try it
 
-The pictures show the demo, a remote control that runs on your computer:
+The pictures show the demo, a remote control that opens in the browser:
 
 ```bash
 npx lg-webos-remote
 ```
 
-Open the address it prints, choose your TV, and approve the remote on the TV's screen. The demo finds TVs that are on and on the same network. It keeps the key it gets from the TV in `.lg-webos-remote.json` in your home folder, so you approve it once. Only this computer can open the page. To use another port, set `PORT`.
+Open the address it prints, on the computer or on your phone, choose your TV, and approve the remote on the TV's screen. The demo finds TVs that are on and on the same network. It keeps the key it gets from the TV in `.lg-webos-remote.json` in your home folder, so you approve it once. There is no password, so anyone on your network can use the page. To keep it to this computer, set `HOST=localhost`. To use another port, set `PORT`.
 
 The code is in [examples/demo](https://github.com/MusiCode1/lg-webos-remote/tree/main/examples/demo).
 

@@ -2,14 +2,17 @@
 // A remote control in your browser:  npx lg-webos-remote
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { homedir } from 'node:os';
+import { homedir, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { connect } from 'lg-webos-remote';
 import { findTvs } from './find.mjs';
 
-// Anyone who can open the page can use the TV, so it answers this computer only.
-const host = 'localhost';
+// Any device on your network can open the page. With HOST=localhost, only this computer can.
+const host = process.env.HOST;
 const port = Number(process.env.PORT ?? 3000);
+
+// Web sites have a full domain name. Refusing one keeps them from using the page through your browser.
+const LOCAL_NAME = /^([\w-]+(\.local)?|\d+(\.\d+){3}|\[[\da-f:]+\])(:\d+)?$/i;
 
 // ── The saved keys. Each one lets its holder control the TV ──
 
@@ -117,8 +120,7 @@ async function readBody(request) {
 const server = createServer(async (request, response) => {
   const send = (status, value) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value ?? null));
   try {
-    // Keeps other web sites from using the remote through your browser.
-    if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(request.headers.host ?? '')) return send(403, { error: 'Forbidden' });
+    if (!LOCAL_NAME.test(request.headers.host ?? '')) return send(403, { error: 'Forbidden' });
     const url = new URL(request.url, 'http://localhost');
     if (request.method === 'GET' && url.pathname === '/') {
       const page = await readFile(new URL('index.html', import.meta.url));
@@ -137,7 +139,14 @@ const server = createServer(async (request, response) => {
   }
 });
 
-server.on('listening', () => console.log(`Open http://${host}:${server.address().port}`));
+server.on('listening', () => {
+  const { port } = server.address();
+  console.log(`Open http://localhost:${port}`);
+  if (host) return;
+  for (const { address, family, internal } of Object.values(networkInterfaces()).flat()) {
+    if (family === 'IPv4' && !internal) console.log(`On your phone: http://${address}:${port}`);
+  }
+});
 server.on('error', (error) => {
   // Another program often holds port 3000. Use any free one, unless a port was asked for.
   if (error.code === 'EADDRINUSE' && !process.env.PORT) return server.listen(0, host);
