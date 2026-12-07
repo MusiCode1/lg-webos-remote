@@ -91,6 +91,55 @@ test('pointer socket failure after registration closes the control socket', asyn
   expectClosed(fake);
 });
 
+test('losing the button socket keeps the session, and the next presses reopen it once, in order', async () => {
+  const fake = fakeTv();
+  const tv = await fake.connect(HOST);
+  let closed = false;
+  void tv.closed.then(() => { closed = true; });
+  const lost = fake.sockets.pointer!;
+  lost.close(new Error('Idle timeout'));
+  await settle();
+  expect(closed).toBe(false);
+  expect(await tv.call('ssap://test')).toEqual({ returnValue: true });
+
+  await Promise.all([tv.press('UP'), tv.press('DOWN'), tv.press('ENTER')]);
+  expect(fake.sockets.pointer).not.toBe(lost);
+  expect(fake.sockets.pointer!.sent.map((text) => text.match(/name:(.*)/)![1])).toEqual(['UP', 'DOWN', 'ENTER']);
+  expect(fake.requests.filter((request) => request.uri === SOCKET_URI)).toHaveLength(2);
+  tv.close();
+  await tv.closed;
+  expectClosed(fake);
+});
+
+test('a button socket that will not reopen fails the press, and a later press tries again', async () => {
+  const fake = fakeTv();
+  const tv = await fake.connect(HOST);
+  fake.pointerOpens(false);
+  fake.sockets.pointer!.close();
+  const failed = failureOf(tv.press('HOME'));
+  await fake.clock.advance(12_000);
+  expect(await failed).toBeInstanceOf(UnreachableError);
+  expect(fake.sockets.pointer!.state).toBe('closed');
+
+  fake.pointerOpens(true);
+  await tv.press('HOME');
+  expect(fake.sockets.pointer!.sent).toEqual(['type:button\nname:HOME\n\n']);
+  tv.close();
+  expectClosed(fake);
+});
+
+test('closing while the button socket reopens rejects the press', async () => {
+  const fake = fakeTv();
+  const tv = await fake.connect(HOST);
+  fake.pointerOpens(false);
+  fake.sockets.pointer!.close();
+  const failed = failureOf(tv.press('HOME'));
+  await settle();
+  tv.close();
+  expect(await failed).toBeInstanceOf(UnreachableError);
+  expectClosed(fake);
+});
+
 test('disconnect rejects open requests immediately and signals close', async () => {
   const fake = fakeTv();
   fake.silent.add('ssap://test');

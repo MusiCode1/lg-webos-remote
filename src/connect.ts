@@ -80,10 +80,10 @@ export function createRemote(defaults: Ports) {
   };
 }
 
-
 class Connection {
   #control?: Socket;
-  #pointer?: Socket;
+  #pointer?: Promise<Socket>;
+  #sockets = new Set<Socket>();
   #stageReject?: (reason: unknown) => void;
   #registration?: Registration;
   #startupTimer?: () => void;
@@ -100,15 +100,13 @@ class Connection {
 
   async start(url: URL, options: ConnectOptions): Promise<Tv> {
     this.#arm(CONNECT_TIMEOUT, () => new UnreachableError('The TV did not answer during connection'));
-    await this.#dial(url.href, 'control');
+    this.#control = await this.#dial(url.href, 'control', (error) => this.close(error, true));
     this.#ensureOpen();
     const key = await this.#register(options);
 
     this.#ensureOpen();
     this.#arm(CONNECT_TIMEOUT, () => new UnreachableError('The pointer socket did not connect'));
-    const pointer = await this.#request(POINTER_URI);
-    this.#ensureOpen();
-    await this.#dial(pointerUrl(pointer.socketPath, url), 'pointer');
+    await this.#openPointer(url);
     this.#ensureOpen();
     this.#startupTimer?.();
     this.#startupTimer = undefined;
@@ -118,14 +116,16 @@ class Connection {
       closed: this.#closed.promise,
       close: () => this.close(),
       request: (uri, payload, allowClose) => this.#request(uri, payload, allowClose),
-      button: (text) => {
+      button: async (text) => {
+        this.#ensureOpen();
+        const pointer = await this.#openPointer(url);
         this.#ensureOpen();
         try {
-          this.#pointer!.send(text);
+          pointer.send(text);
         } catch (cause) {
-          const error = new UnreachableError('Could not send to the pointer socket', { cause });
-          this.close(error);
-          throw error;
+          this.#pointer = undefined;
+          pointer.close();
+          throw new UnreachableError('Could not send to the pointer socket', { cause });
         }
       }
     });
@@ -140,29 +140,62 @@ class Connection {
     this.#startupTimer = this.ports.clock.after(ms, () => this.close(error()));
   }
 
-  #dial(url: string, kind: SocketKind): Promise<void> {
-    const { promise, resolve, reject } = deferred<void>();
-    this.#stageReject = reject;
+  #dial(url: string, kind: SocketKind, lost: (error: UnreachableError) => void): Promise<Socket> {
+    const { promise, resolve, reject } = deferred<Socket>();
+    const fail = (error: UnreachableError) => {
+      cancel();
+      reject(error);
+      lost(error);
+    };
+    let socket: Socket | undefined;
+    const cancel = this.ports.clock.after(CONNECT_TIMEOUT, () => {
+      fail(new UnreachableError(`The ${kind} socket did not connect`));
+      socket?.close();
+    });
+    this.#stageReject = (reason) => {
+      cancel();
+      reject(reason);
+    };
     try {
-      const socket = this.ports.webSocket(url, kind, {
+      const opened = this.ports.webSocket(url, kind, {
         ready: () => {
-          if (this.#stageReject !== reject) return;
-          this.#stageReject = undefined;
-          resolve();
+          cancel();
+          resolve(opened);
         },
         message: (text) => {
           if (kind === 'control') this.#receive(text);
         },
-        closed: (cause) => this.close(new UnreachableError(`The ${kind} socket closed`, { cause }), true)
+        closed: (cause) => {
+          this.#sockets.delete(opened);
+          fail(new UnreachableError(`The ${kind} socket closed`, { cause }));
+        }
       });
+      socket = opened;
       // A custom factory may have aborted the signal while constructing the socket.
       if (this.#ended) socket.close();
-      else if (kind === 'control') this.#control = socket;
-      else this.#pointer = socket;
+      else this.#sockets.add(socket);
     } catch (cause) {
-      this.close(new UnreachableError(`Could not open the ${kind} socket`, { cause }));
+      fail(new UnreachableError(`Could not open the ${kind} socket`, { cause }));
     }
     return promise;
+  }
+
+  /** The button socket is silent between presses, so a proxy may drop it. The next press opens a new one. */
+  #openPointer(control: URL): Promise<Socket> {
+    if (this.#pointer) return this.#pointer;
+    const drop = () => {
+      if (this.#pointer === opening) this.#pointer = undefined;
+    };
+    const opening = this.#dialPointer(control, drop);
+    opening.catch(drop);
+    this.#pointer = opening;
+    return opening;
+  }
+
+  async #dialPointer(control: URL, lost: () => void): Promise<Socket> {
+    const { socketPath } = await this.#request(POINTER_URI);
+    this.#ensureOpen();
+    return this.#dial(pointerUrl(socketPath, control), 'pointer', lost);
   }
 
   #register({ key, onPrompt }: ConnectOptions): Promise<string> {
@@ -263,13 +296,14 @@ class Connection {
       else pending.reject(reason);
     }
     this.#pending.clear();
-    for (const socket of [this.#control, this.#pointer]) {
+    for (const socket of this.#sockets) {
       try {
-        socket?.close();
+        socket.close();
       } catch {
         // A transport failure must not prevent the other socket from closing.
       }
     }
+    this.#sockets.clear();
     this.#control = this.#pointer = undefined;
     this.#closed.resolve();
   }

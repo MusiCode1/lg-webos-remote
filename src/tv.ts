@@ -10,7 +10,7 @@ export interface LaunchOptions {
 
 export interface Tv {
   readonly key: string;
-  /** Resolves on local close, abort, or loss of either socket. */
+  /** Resolves on local close, abort, or loss of the control socket. */
   readonly closed: Promise<void>;
   close(): void;
   call(uri: string, payload?: Payload): Promise<Payload>;
@@ -38,7 +38,7 @@ interface TvConnection {
   closed: Promise<void>;
   close(): void;
   request(uri: string, payload?: Payload, allowClose?: boolean): Promise<Payload>;
-  button(text: string): void;
+  button(text: string): Promise<void>;
 }
 
 export function createTv({ key, closed, close, request, button }: TvConnection): Tv {
@@ -48,7 +48,7 @@ export function createTv({ key, closed, close, request, button }: TvConnection):
     closed,
     close,
     call: (uri, payload) => request(uri, payload),
-    async press(name) { button(buildButton(name)); },
+    async press(name) { await button(buildButton(name)); },
     async volume() { return readVolume(await request('ssap://audio/getVolume')); },
     setVolume: (volume) => command('audio/setVolume', { volume: Math.max(0, Math.min(100, volume)) }),
     volumeUp: () => command('audio/volumeUp'),

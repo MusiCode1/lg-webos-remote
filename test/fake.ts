@@ -119,6 +119,7 @@ export function fakeTv({
       const register = requests.find((request) => request.type === 'register')!;
       respond(register, { type: 'registered', payload: { 'client-key': 'approved-key' } });
     },
+    pointerOpens(value: boolean) { open = value ? 'both' : 'control'; },
     dropOnPowerOff() { dropOnPowerOff = true; }
   };
 }

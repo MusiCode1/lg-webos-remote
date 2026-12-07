@@ -40,7 +40,7 @@ try {
 }
 ```
 
-Pass the saved `tv.key` as `key` on your next connection. The key grants access to the TV, so keep it out of logs and shared configuration. `connect()` resolves once the control and button sockets are both ready. Await `tv.closed` to learn when either socket disconnects or when the session is closed locally.
+Pass the saved `tv.key` as `key` on your next connection. The key grants access to the TV, so keep it out of logs and shared configuration. `connect()` resolves once the control and button sockets are both ready. Await `tv.closed` to learn when the control socket disconnects or when the session is closed locally. If only the button socket drops, the session stays open and the next `press()` opens a new one.
 
 ## Commands
 
