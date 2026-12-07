@@ -1,15 +1,124 @@
 # lg-webos-remote
 
-To install dependencies:
+Control an LG webOS TV over your local network. Pair once, keep the key, and use the same connection for the remote buttons, volume, apps and media.
+
+Version 0.1.0 uses ESM and TypeScript. It supports Node.js 22.12 or later, Bun, and browser builds. The Node.js entry point uses `ws`. Bun and browser builds use their native WebSocket APIs.
+
+## Install
+
+To install 0.1.0 before it is on the npm registry, build and pack it from the repository:
 
 ```bash
-bun install
+git clone https://github.com/MusiCode1/lg-webos-remote.git
+cd lg-webos-remote
+npm ci
+npm run build
+npm pack
 ```
 
-To run:
+Install the resulting file in your project with `npm install /path/to/lg-webos-remote-0.1.0.tgz`. After the package is available on the registry, use `npm install lg-webos-remote`.
 
-```bash
-bun run src/index.ts
+## Pair and connect
+
+Use your TV's IP address or host name. Turn on the TV and allow the connection when the approval prompt appears.
+
+```js
+import { connect } from 'lg-webos-remote';
+
+const tv = await connect('192.0.2.42', {
+  key: process.env.TV_KEY,
+  onPrompt: () => console.log('Approve this remote on the TV')
+});
+
+try {
+  // On first pairing, save tv.key in a private local store for next time.
+  await tv.press('HOME');
+  console.log(await tv.volume());
+  await tv.launch('youtube.leanback.v4');
+} finally {
+  tv.close();
+}
 ```
 
-This project was created using `bun init` in bun v1.2.15. [Bun](https://bun.sh) is a fast all-in-one JavaScript runtime.
+Pass the saved `tv.key` as `key` on your next connection. The key grants access to the TV, so keep it out of logs and shared configuration. `connect()` resolves once the control and button sockets are both ready. Await `tv.closed` to learn when either socket disconnects or when the session is closed locally.
+
+## Commands
+
+| Method | |
+|---|---|
+| `press(name)` | Send a button, such as `HOME`, `UP`, `ENTER` or `BACK`. Resolves when sent. |
+| `volume()` | Get `{ volume, muted }`. Volume is `null` if it is unavailable. |
+| `setVolume(level)`, `volumeUp()`, `volumeDown()` | Set a level from 0 to 100 or change it by one step. |
+| `setMute(mute)` | Set mute on or off. |
+| `media(action)` | `play`, `pause`, `stop`, `rewind` or `fastForward`. |
+| `launch(id, { contentId, params }?)`, `closeApp(id)` | Open or close an app by its webOS ID. |
+| `listApps()`, `foregroundApp()` | Get the installed apps or the active app's metadata. |
+| `sendText(text)`, `sendDelete()`, `sendEnter()` | Insert text, delete one character, or submit the active text field. |
+| `toast(message)` | Display a notification. |
+| `screenshot()` | Get the image URL returned by the TV. |
+| `turnOff()` | Power off. A remote disconnect before the acknowledgement also counts as success. |
+| `call(uri, payload?)` | Send any SSAP request and return the response payload. |
+| `close()` | Close both sockets and reject outstanding commands. |
+
+For a command with no convenience method:
+
+```js
+const inputs = await tv.call('ssap://tv/getExternalInputList');
+```
+
+## Options and errors
+
+| Option | |
+|---|---|
+| `key` | Saved connection key. Omit it for first pairing. |
+| `onPrompt` | Called once when the TV asks for approval. |
+| `signal` | An `AbortSignal`. Cancel setup or end an active connection with it. |
+| `requestTimeout` | Per-command timeout in milliseconds. Defaults to 5000. |
+| `ports` | Override the WebSocket transport, the clock, or both. |
+
+Connection and initial registration have 12 seconds. Once the prompt arrives, approval has 60 seconds. Opening the pointer socket after registration has its own 12-second limit.
+
+| Error | |
+|---|---|
+| `UnreachableError` | The socket could not connect, closed, or the TV did not answer in time. |
+| `RefusedError` | The TV rejected registration or a command. |
+| `PairingError` | On-screen approval expired or registration did not return a key. |
+
+These errors extend `WebOSError`. A cancelled operation rejects with the abort signal's reason.
+
+## Use from a browser
+
+Browsers validate the TV's certificate and apply their usual page security rules. Use a server that can reach the TV and forward both WebSockets. The example uses a server that waits for its upstream TV socket to open, then sends a `proxy_connected` message on that browser socket.
+
+```js
+import { browserWebSocket, connect } from 'lg-webos-remote/browser';
+
+const webSocket = browserWebSocket({
+  create(target) {
+    const url = new URL('/ws', location.href);
+    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.searchParams.set('targetUrl', target);
+    return new WebSocket(url);
+  },
+  readyMessage(text) {
+    return text === '{"type":"proxy_connected"}';
+  }
+});
+
+const tv = await connect('192.0.2.42', { ports: { webSocket } });
+await tv.press('HOME');
+```
+
+Keep TV keys on the server in a browser deployment. Inject the saved key when forwarding registration to the TV. Save the returned key before forwarding the registered response, and replace it with a non-secret marker. Restrict the proxy to the TVs and authenticated clients it should serve.
+
+## Going deeper
+
+The `lg-webos-remote/core` entry point has the pure protocol functions for registration, requests and response decoding. With `createRemote({ webSocket, clock })`, you can supply your own defaults for both ports.
+
+webOS model and firmware determine which commands and button names are available. Node and Bun accept the TV's self-signed certificate for its own WebSocket connection. Use a trusted local network. Powering a TV back on from standby depends on the network and device setup and is outside this API.
+
+The automated tests use a simulated TV. CI also imports the packed package in Node and Bun, and builds its browser bundle.
+
+## License
+
+MIT
