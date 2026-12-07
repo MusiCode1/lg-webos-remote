@@ -4,23 +4,34 @@ Control an LG webOS TV over your local network. Pair once, keep the key, and use
 
 Version 0.1.0 uses ESM and TypeScript. It supports Node.js 22.12 or later, Bun, and browser builds. The Node.js entry point uses `ws`. Bun and browser builds use their native WebSocket APIs.
 
-## Install
+![The demo: a remote control, text entry, and the TV's apps](https://raw.githubusercontent.com/MusiCode1/lg-webos-remote/main/docs/demo-light.png)
 
-To install 0.1.0 before it is on the npm registry, build and pack it from the repository:
+<p>
+  <img src="https://raw.githubusercontent.com/MusiCode1/lg-webos-remote/main/docs/demo-dark.png" width="74%" alt="The demo in dark mode">
+  <img src="https://raw.githubusercontent.com/MusiCode1/lg-webos-remote/main/docs/demo-phone.png" width="21%" alt="The demo in a narrow window">
+</p>
+
+## Try it
+
+The pictures show the demo, a remote control that runs on your computer:
 
 ```bash
-git clone https://github.com/MusiCode1/lg-webos-remote.git
-cd lg-webos-remote
-npm ci
-npm run build
-npm pack
+npx lg-webos-remote
 ```
 
-Install the resulting file in your project with `npm install /path/to/lg-webos-remote-0.1.0.tgz`. After the package is available on the registry, use `npm install lg-webos-remote`.
+Open the address it prints, choose your TV, and approve the remote on the TV's screen. The demo finds TVs that are on and on the same network. It keeps the key it gets from the TV in `.lg-webos-remote.json` in your home folder, so you approve it once. Only this computer can open the page. To use another port, set `PORT`.
+
+The code is in [examples/demo](https://github.com/MusiCode1/lg-webos-remote/tree/main/examples/demo).
+
+## Install
+
+```bash
+npm install lg-webos-remote
+```
 
 ## Pair and connect
 
-Use your TV's IP address or host name. Turn on the TV and allow the connection when the approval prompt appears.
+Use your TV's IP address or host name. The library does not search for TVs. Turn on the TV and allow the connection when the approval prompt appears.
 
 ```js
 import { connect } from 'lg-webos-remote';

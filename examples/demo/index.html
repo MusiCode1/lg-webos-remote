@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lg-webos-remote demo</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: light-dark(#f1f3f5, #101315);
+    --panel: light-dark(#fff, #191d20);
+    --key: light-dark(#eef1f3, #262c30);
+    --hover: light-dark(#e3e8eb, #30383d);
+    --line: light-dark(#e1e5e8, #2b3236);
+    --soft: light-dark(#5c686e, #9ba8ae);
+    --accent: light-dark(#a50034, #f2628b);
+    --on-accent: light-dark(#fff, #3b0012);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; min-height: 100dvh; font: 16px/1.35 system-ui, sans-serif; background: var(--page); }
+  button, input { font: inherit; color: inherit; }
+  button { border: 0; background: var(--key); cursor: pointer; touch-action: manipulation; }
+  button:hover { background: var(--hover); }
+  button:active { filter: brightness(.92); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  svg { display: block; width: 1.6rem; height: 1.6rem; fill: currentColor; }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: 1.15rem; min-width: 0; overflow-wrap: anywhere; }
+  h2 { font-size: 1rem; margin-block-end: .7rem; }
+  input { flex: 1 1 10rem; min-width: 0; padding: .6rem .75rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--page); }
+  form { display: flex; flex-wrap: wrap; gap: .5rem; }
+  form button, .wide { padding: .6rem 1rem; border-radius: .6rem; }
+  .primary { background: var(--accent); color: var(--on-accent); }
+  .primary:hover { background: var(--accent); filter: brightness(1.08); }
+  #disconnect { background: var(--panel); white-space: nowrap; }
+  .soft { color: var(--soft); }
+
+  header, main { width: 100%; max-width: 58rem; margin-inline: auto; padding-inline: 1rem; }
+  header { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding-block: .9rem; min-height: 4rem; }
+  main { padding-block-end: 2rem; }
+  section { background: var(--panel); border-radius: 1rem; padding: 1rem; }
+  #error { margin-block-end: 1rem; color: light-dark(#a3261b, #ff9a8f); }
+  #error:empty { display: none; }
+
+  #choose { max-width: 30rem; margin-inline: auto; display: grid; gap: 1rem; }
+  #tvs { display: grid; gap: .5rem; }
+  #tvs button { display: block; width: 100%; padding: .8rem 1rem; border-radius: .7rem; text-align: start; }
+  #tvs small { display: block; color: var(--soft); }
+  #waiting { max-width: 30rem; margin-inline: auto; text-align: center; padding: 2.5rem 1rem; display: grid; gap: .8rem; justify-items: center; }
+  #waiting p:empty { display: none; }
+  #waitingTitle { font-size: 1.2rem; font-weight: 600; }
+
+  #remote { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+  #keys { display: grid; gap: 1.4rem; justify-items: center; padding: 1.4rem 1rem; }
+  .row { display: flex; gap: 1rem; align-items: center; justify-content: center; }
+  .round { display: grid; place-items: center; width: 3.4rem; height: 3.4rem; border-radius: 50%; }
+  .power { color: var(--accent); }
+
+  .pad { position: relative; width: 14rem; aspect-ratio: 1; border-radius: 50%; overflow: hidden; background: var(--key); display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); }
+  .pad button { display: grid; place-items: center; }
+  .pad [data-button=UP] { grid-area: 1 / 2; }
+  .pad [data-button=LEFT] { grid-area: 2 / 1; }
+  .pad [data-button=ENTER] { grid-area: 2 / 2; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .pad [data-button=RIGHT] { grid-area: 2 / 3; }
+  .pad [data-button=DOWN] { grid-area: 3 / 2; }
+  .pad button:not([data-button=ENTER]) { border-radius: 1rem; }
+
+  .sides { display: flex; gap: 1.5rem; align-items: center; }
+  .rocker { display: grid; width: 3.6rem; border-radius: 2rem; overflow: hidden; background: var(--key); text-align: center; }
+  .rocker button { display: grid; place-items: center; height: 3.2rem; }
+  .rocker span { font-size: .85rem; color: var(--soft); min-height: 1.2rem; font-variant-numeric: tabular-nums; }
+
+  #more { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  #apps { display: flex; flex-wrap: wrap; gap: .5rem; max-height: 16rem; overflow-y: auto; }
+  #apps button { padding: .5rem .8rem; border-radius: 2rem; }
+  .hint { margin-block-start: .6rem; font-size: .85rem; color: var(--soft); }
+  kbd { font: inherit; border: 1px solid var(--line); border-radius: .3rem; padding: 0 .35rem; }
+  @media (hover: none) { .hint { display: none; } }
+
+  @media (max-width: 30rem) { #type input { flex-basis: 100%; } }
+  @media (min-width: 46rem) {
+    #remote { grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M11 3h2v10h-2zm6.4 2.2L16 6.6a7 7 0 1 1-8 0L6.6 5.2a9 9 0 1 0 10.8 0z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M12 3 2 12h3v8h5v-6h4v6h5v-8h3z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m12 8-6 6 1.4 1.4L12 10.8l4.6 4.6L18 14z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M16.6 8.6 12 13.2 7.4 8.6 6 10l6 6 6-6z"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M10 6 8.6 7.4l4.6 4.6-4.6 4.6L10 18l6-6z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 11h14v2H5z"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></symbol>
+  <symbol id="i-muted" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm18.5.9-1.4-1.4-2.1 2.1-2.1-2.1-1.4 1.4 2.1 2.1-2.1 2.1 1.4 1.4 2.1-2.1 2.1 2.1 1.4-1.4-2.1-2.1z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></symbol>
+  <symbol id="i-rewind" viewBox="0 0 24 24"><path d="M11 18V6l-8.5 6zm.5-6 8.5 6V6z"/></symbol>
+  <symbol id="i-forward" viewBox="0 0 24 24"><path d="m4 18 8.5-6L4 6zm9-12v12l8.5-6z"/></symbol>
+</svg>
+
+<header>
+  <h1 id="title">lg-webos-remote demo</h1>
+  <button class="wide" id="disconnect" hidden>Disconnect</button>
+</header>
+
+<main>
+  <p id="error" role="alert"></p>
+
+  <section id="choose" hidden>
+    <div>
+      <h2>Choose a TV</h2>
+      <div id="tvs"></div>
+      <p class="soft" id="searching">Looking for LG TVs that are on…</p>
+    </div>
+    <form id="address">
+      <input name="host" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Or its IP address" aria-label="IP address">
+      <button class="primary">Connect</button>
+    </form>
+  </section>
+
+  <section id="waiting" role="status" hidden>
+    <p id="waitingTitle"></p>
+    <p class="soft" id="waitingText"></p>
+  </section>
+
+  <div id="remote" hidden>
+    <section id="keys" aria-label="Remote control">
+      <div class="row">
+        <button class="round power" id="off" aria-label="Turn off" title="Turn off"><svg><use href="#i-power"/></svg></button>
+        <button class="round" data-button="HOME" aria-label="Home" title="Home"><svg><use href="#i-home"/></svg></button>
+        <button class="round" data-button="BACK" aria-label="Back" title="Back"><svg><use href="#i-back"/></svg></button>
+      </div>
+      <div class="pad">
+        <button data-button="UP" aria-label="Up"><svg><use href="#i-up"/></svg></button>
+        <button data-button="LEFT" aria-label="Left"><svg><use href="#i-left"/></svg></button>
+        <button data-button="ENTER">OK</button>
+        <button data-button="RIGHT" aria-label="Right"><svg><use href="#i-right"/></svg></button>
+        <button data-button="DOWN" aria-label="Down"><svg><use href="#i-down"/></svg></button>
+      </div>
+      <div class="sides">
+        <div class="rocker">
+          <button data-action="volumeUp" aria-label="Volume up"><svg><use href="#i-plus"/></svg></button>
+          <span id="level" aria-label="Volume"></span>
+          <button data-action="volumeDown" aria-label="Volume down"><svg><use href="#i-minus"/></svg></button>
+        </div>
+        <button class="round" id="mute"><svg><use href="#i-sound"/></svg></button>
+        <div class="rocker">
+          <button data-button="CHANNELUP" aria-label="Channel up"><svg><use href="#i-up"/></svg></button>
+          <span>CH</span>
+          <button data-button="CHANNELDOWN" aria-label="Channel down"><svg><use href="#i-down"/></svg></button>
+        </div>
+      </div>
+      <div class="row">
+        <button class="round" data-media="rewind" aria-label="Rewind"><svg><use href="#i-rewind"/></svg></button>
+        <button class="round" data-media="play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
+        <button class="round" data-media="pause" aria-label="Pause"><svg><use href="#i-pause"/></svg></button>
+        <button class="round" data-media="fastForward" aria-label="Fast forward"><svg><use href="#i-forward"/></svg></button>
+      </div>
+    </section>
+
+    <div id="more">
+      <section>
+        <h2>Type into the TV</h2>
+        <form id="type">
+          <input name="text" autocomplete="off" aria-label="Text" placeholder="Select a text box first">
+          <button class="primary">Type</button>
+          <button type="button" data-action="erase">Erase</button>
+          <button type="button" data-action="enter">Enter</button>
+        </form>
+      </section>
+      <section>
+        <h2>Show a message</h2>
+        <form id="toast"><input name="message" required autocomplete="off" aria-label="Message" placeholder="Dinner is ready"><button class="primary">Show</button></form>
+      </section>
+      <section>
+        <h2>Apps</h2>
+        <div id="apps"></div>
+        <p class="hint">On the keyboard: the arrows, <kbd>Enter</kbd>, <kbd>Esc</kbd> for back, <kbd>+</kbd> and <kbd>−</kbd> for volume.</p>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+let state = null;
+let muted = false;
+
+async function api(path, options) {
+  const response = await fetch(`/api/${path}`, options);
+  const value = await response.json();
+  if (!response.ok) throw new Error(value.error);
+  return value;
+}
+
+async function send(action, values = {}) {
+  try {
+    showError('');
+    await api(action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(values) });
+    return true;
+  } catch (error) {
+    showError(error.message);
+    return false;
+  }
+}
+
+function showError(text) { $('error').textContent = text; }
+
+// ── What to show ──
+
+const WAITING = {
+  connecting: ['Connecting…', 'This takes a few seconds.'],
+  prompt: ['Look at the TV', 'Choose Yes there to allow this remote. Use the remote you already have.'],
+  off: ['The TV is turning off', '']
+};
+
+function show(next) {
+  const before = state;
+  state = next;
+  const { phase } = state;
+  const name = state.found.find((tv) => tv.host === state.host)?.name ?? state.host;
+  const connected = phase === 'connected';
+  $('choose').hidden = phase !== 'idle' && phase !== 'ended';
+  $('waiting').hidden = !(phase in WAITING);
+  [$('waitingTitle').textContent, $('waitingText').textContent] = WAITING[phase] ?? ['', ''];
+  $('remote').hidden = !connected;
+  $('title').textContent = connected ? name : 'lg-webos-remote demo';
+  $('disconnect').hidden = phase === 'idle' || phase === 'ended';
+  $('disconnect').textContent = connected ? 'Disconnect' : phase === 'off' ? 'Choose a TV' : 'Cancel';
+
+  if (phase !== before?.phase || state.error !== before?.error) showError(state.error ?? '');
+  if (connected && before?.phase !== 'connected') loadApps();
+  showTvs();
+  showSound(state.sound);
+}
+
+function showTvs() {
+  const known = state.saved.filter((host) => !state.found.some((tv) => tv.host === host)).map((host) => ({ host, name: host, note: 'Used before' }));
+  const tvs = [...state.found.map((tv) => ({ ...tv, note: tv.host })), ...known];
+  const list = JSON.stringify(tvs);
+  $('searching').hidden = tvs.length > 0;
+  if ($('tvs').dataset.list === list) return;
+  $('tvs').dataset.list = list;
+  $('tvs').replaceChildren(...tvs.map((tv) => {
+    const button = document.createElement('button');
+    const note = document.createElement('small');
+    note.textContent = tv.note;
+    button.append(tv.name, note);
+    button.onclick = () => choose(tv.host);
+    return button;
+  }));
+}
+
+function showSound(sound) {
+  muted = sound?.muted ?? false;
+  $('level').textContent = sound?.volume ?? 'VOL';
+  const label = muted ? 'Unmute' : 'Mute';
+  $('mute').querySelector('use').setAttribute('href', muted ? '#i-muted' : '#i-sound');
+  $('mute').title = label;
+  $('mute').setAttribute('aria-label', label);
+}
+
+async function loadApps() {
+  $('apps').replaceChildren();
+  try {
+    const apps = await api('apps');
+    $('apps').replaceChildren(...apps.map(({ id, title }) => {
+      const button = document.createElement('button');
+      button.textContent = title;
+      button.onclick = () => send('launch', { id });
+      return button;
+    }));
+  } catch (error) {
+    $('apps').textContent = error.message;
+  }
+}
+
+let asked = 0;
+async function refresh() {
+  const turn = ++asked;
+  try {
+    const next = await api('state');
+    if (turn === asked) show(next);
+  } catch {
+    if (turn === asked) showError('The demo is not running.');
+  }
+}
+
+// ── Buttons ──
+
+// After a click, Enter on the keyboard is for the TV, not for that button again.
+addEventListener('click', (event) => { if (event.detail) event.target.closest('button')?.blur(); });
+
+async function act(action, values) {
+  await send(action, values);
+  if (action.startsWith('volume') || action === 'mute') await refresh();
+}
+
+async function choose(host) {
+  if (await send('connect', { host })) await refresh();
+}
+
+for (const button of document.querySelectorAll('[data-button]')) button.onclick = () => act('press', { button: button.dataset.button });
+for (const button of document.querySelectorAll('[data-action]')) button.onclick = () => act(button.dataset.action);
+for (const button of document.querySelectorAll('[data-media]')) button.onclick = () => act('media', { action: button.dataset.media });
+$('mute').onclick = () => act('mute', { muted: !muted });
+$('off').onclick = async () => { if (confirm('Turn off the TV?') && await send('off')) await refresh(); };
+$('disconnect').onclick = async () => { await send('disconnect'); await refresh(); };
+
+function onSubmit(id, action) {
+  $(id).onsubmit = async (event) => {
+    event.preventDefault();
+    if (await action(Object.fromEntries(new FormData($(id))))) $(id).reset();
+  };
+}
+onSubmit('address', ({ host }) => choose(host));
+onSubmit('type', ({ text }) => text && send('type', { text }));
+onSubmit('toast', ({ message }) => send('toast', { message }));
+
+const KEYS = { ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', Enter: 'ENTER', Escape: 'BACK' };
+addEventListener('keydown', (event) => {
+  if (state?.phase !== 'connected' || event.target.matches('input') || event.ctrlKey || event.altKey || event.metaKey) return;
+  // Enter on a button that was reached with Tab presses that button.
+  if (event.key === 'Enter' && event.target.matches('button')) return;
+  const action = { '+': 'volumeUp', '=': 'volumeUp', '-': 'volumeDown' }[event.key];
+  if (!KEYS[event.key] && !action) return;
+  event.preventDefault();
+  if (action) act(action);
+  else act('press', { button: KEYS[event.key] });
+});
+
+refresh();
+setInterval(refresh, 1500);
+</script>
+</body>
+</html>

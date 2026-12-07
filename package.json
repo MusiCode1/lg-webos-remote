@@ -25,6 +25,9 @@
       "default": "./dist/core/index.js"
     }
   },
+  "bin": {
+    "lg-webos-remote": "examples/demo/server.mjs"
+  },
   "engines": {
     "node": ">=22.12.0"
   },
@@ -32,9 +35,10 @@
   "scripts": {
     "build": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json",
     "test": "bun test",
+    "demo": "npm run build && node examples/demo/server.mjs",
     "prepublishOnly": "npm test && npm run build"
   },
-  "files": ["dist", "LICENSE", "README.md"],
+  "files": ["dist", "examples/demo", "LICENSE", "README.md"],
   "keywords": ["lg", "webos", "tv", "remote", "ssap"],
   "license": "MIT",
   "repository": {
