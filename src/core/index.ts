@@ -50,6 +50,29 @@ export function buildButton(name: string): string {
   return `type:button\nname:${name}\n\n`;
 }
 
+const MAX_POINTER_STEP = 500;
+
+function pointerDelta(value: number, name: string): number {
+  if (!Number.isFinite(value) || Math.abs(value) > MAX_POINTER_STEP) {
+    throw new RangeError(`Expected ${name} between -${MAX_POINTER_STEP} and ${MAX_POINTER_STEP}`);
+  }
+  return Math.round(value);
+}
+
+/** Moves the pointer relative to where it is. The TV clamps it at the screen edges. */
+export function buildMove(dx: number, dy: number): string {
+  return `type:move\ndx:${pointerDelta(dx, 'dx')}\ndy:${pointerDelta(dy, 'dy')}\ndown:0\n\n`;
+}
+
+/** Clicks where the pointer is. */
+export function buildClick(): string {
+  return 'type:click\n\n';
+}
+
+export function buildScroll(dx: number, dy: number): string {
+  return `type:scroll\ndx:${pointerDelta(dx, 'dx')}\ndy:${pointerDelta(dy, 'dy')}\n\n`;
+}
+
 export function registeredKey(message: Message): string | undefined {
   const key = message.payload?.['client-key'];
   return message.type === 'registered' && typeof key === 'string' && key ? key : undefined;
