@@ -3,8 +3,8 @@ set -euo pipefail
 
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-npm pack --silent --pack-destination "$scratch"
-npm install --prefix "$scratch" --no-audit --no-fund --no-package-lock "$scratch/lg-webos-remote-0.1.0.tgz"
+tarball=$(npm pack --silent --pack-destination "$scratch" | tail -n 1)
+npm install --prefix "$scratch" --no-audit --no-fund --no-package-lock "$scratch/$tarball"
 
 cp test/package-client.mjs test/package-smoke.mjs "$scratch/"
 (

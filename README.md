@@ -2,7 +2,7 @@
 
 Control an LG webOS TV over your local network. Pair once, keep the key, and use the same connection for the remote buttons, volume, apps and media.
 
-Version 0.1.0 uses ESM and TypeScript. It supports Node.js 22.12 or later, Bun, and browser builds. The Node.js entry point uses `ws`. Bun and browser builds use their native WebSocket APIs.
+Version 0.2.0 uses ESM and TypeScript. It supports Node.js 22.12 or later, Bun, and browser builds. The Node.js entry point uses `ws`. Bun and browser builds use their native WebSocket APIs.
 
 ![The demo: a remote control, text entry, and the TV's apps](https://raw.githubusercontent.com/MusiCode1/lg-webos-remote/main/docs/demo-light.png)
 
