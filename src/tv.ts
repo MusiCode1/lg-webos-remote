@@ -1,4 +1,4 @@
-import { buildButton, buildClick, buildMove, buildScroll, readVolume, type Payload, type Volume } from './core/index.js';
+import { buildButton, buildClick, buildMove, buildScroll, readVolume, splitPointer, type Payload, type Volume } from './core/index.js';
 import { WebOSError } from './errors.js';
 
 export type MediaAction = 'play' | 'pause' | 'stop' | 'rewind' | 'fastForward';
@@ -15,7 +15,7 @@ export interface Tv {
   close(): void;
   call(uri: string, payload?: Payload): Promise<Payload>;
   press(name: string): Promise<void>;
-  /** Moves the pointer by a relative amount. Each step is limited to ±500. */
+  /** Moves the pointer by a relative amount, up to ±500 on each axis, sent as steps the TV applies. */
   move(dx: number, dy: number): Promise<void>;
   /** Clicks where the pointer is. */
   click(): Promise<void>;
@@ -54,9 +54,9 @@ export function createTv({ key, closed, close, request, button }: TvConnection):
     close,
     call: (uri, payload) => request(uri, payload),
     async press(name) { await button(buildButton(name)); },
-    async move(dx, dy) { await button(buildMove(dx, dy)); },
+    async move(dx, dy) { await Promise.all(splitPointer(dx, dy).map(([x, y]) => button(buildMove(x, y)))); },
     async click() { await button(buildClick()); },
-    async scroll(dx, dy) { await button(buildScroll(dx, dy)); },
+    async scroll(dx, dy) { await Promise.all(splitPointer(dx, dy).map(([x, y]) => button(buildScroll(x, y)))); },
     async volume() { return readVolume(await request('ssap://audio/getVolume')); },
     setVolume: (volume) => command('audio/setVolume', { volume: Math.max(0, Math.min(100, volume)) }),
     volumeUp: () => command('audio/volumeUp'),

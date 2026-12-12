@@ -28,9 +28,10 @@ test('reuses a saved key, opens both sockets, and closes idempotently', async ()
 test('pointer moves, clicks and scrolls go over the button socket in order', async () => {
   const fake = fakeTv();
   const tv = await fake.connect(HOST, { key: 'test-key' });
-  await Promise.all([tv.move(5, -7), tv.click(), tv.scroll(0, 3)]);
+  await Promise.all([tv.move(100, -7), tv.click(), tv.scroll(0, 3)]);
   expect(fake.sockets.pointer?.sent).toEqual([
-    'type:move\ndx:5\ndy:-7\ndown:0\n\n',
+    'type:move\ndx:64\ndy:-7\ndown:0\n\n',
+    'type:move\ndx:36\ndy:0\ndown:0\n\n',
     'type:click\n\n',
     'type:scroll\ndx:0\ndy:3\n\n',
   ]);

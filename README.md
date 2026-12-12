@@ -58,7 +58,7 @@ Pass the saved `tv.key` as `key` on your next connection. The key grants access 
 | Method | |
 |---|---|
 | `press(name)` | Send a button, such as `HOME`, `UP`, `ENTER` or `BACK`. Resolves when sent. |
-| `move(dx, dy)`, `click()`, `scroll(dx, dy)` | Move the pointer by a relative amount, click where it is, or scroll. Values are rounded, and each must be between -500 and 500. The TV shows the pointer after a move and keeps it at the screen edges. |
+| `move(dx, dy)`, `click()`, `scroll(dx, dy)` | Move the pointer by a relative amount, click where it is, or scroll. Values are rounded, and each must be between -500 and 500. The TV ignores a step larger than about 64, so larger values are sent as several steps. The TV shows the pointer after a move and keeps it at the screen edges. |
 | `volume()` | Get `{ volume, muted }`. Volume is `null` if it is unavailable. |
 | `setVolume(level)`, `volumeUp()`, `volumeDown()` | Set a level from 0 to 100 or change it by one step. |
 | `setMute(mute)` | Set mute on or off. |
