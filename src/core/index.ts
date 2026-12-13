@@ -50,6 +50,34 @@ export function buildButton(name: string): string {
   return `type:button\nname:${name}\n\n`;
 }
 
+/**
+ * The largest step the TV applies in one message. Measured on webOS 7: steps of 65 move the pointer,
+ * and steps of 66 or more are ignored without an error.
+ */
+export const MAX_POINTER_STEP = 64;
+
+function pointerStep(value: number, name: string): number {
+  const step = Number.isFinite(value) ? Math.round(value) : Number.NaN;
+  if (!(Math.abs(step) <= MAX_POINTER_STEP)) {
+    throw new RangeError(`Expected ${name} between -${MAX_POINTER_STEP} and ${MAX_POINTER_STEP}`);
+  }
+  return step;
+}
+
+/** Moves the pointer by one step, relative to where it is. The TV keeps it inside the screen. */
+export function buildMove(dx: number, dy: number): string {
+  return `type:move\ndx:${pointerStep(dx, 'dx')}\ndy:${pointerStep(dy, 'dy')}\ndown:0\n\n`;
+}
+
+/** Clicks where the pointer is. */
+export function buildClick(): string {
+  return 'type:click\n\n';
+}
+
+export function buildScroll(dx: number, dy: number): string {
+  return `type:scroll\ndx:${pointerStep(dx, 'dx')}\ndy:${pointerStep(dy, 'dy')}\n\n`;
+}
+
 export function registeredKey(message: Message): string | undefined {
   const key = message.payload?.['client-key'];
   return message.type === 'registered' && typeof key === 'string' && key ? key : undefined;

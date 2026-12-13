@@ -183,10 +183,12 @@ class Connection {
   /** The button socket is silent between presses, so a proxy may drop it. The next press opens a new one. */
   #openPointer(control: URL): Promise<Socket> {
     if (this.#pointer) return this.#pointer;
+    // Declared before the callback that reads it: scriptc cannot compile a closure over a later const.
+    let opening: Promise<Socket> | undefined;
     const drop = () => {
       if (this.#pointer === opening) this.#pointer = undefined;
     };
-    const opening = this.#dialPointer(control, drop);
+    opening = this.#dialPointer(control, drop);
     opening.catch(drop);
     this.#pointer = opening;
     return opening;

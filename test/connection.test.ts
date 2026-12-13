@@ -25,6 +25,20 @@ test('reuses a saved key, opens both sockets, and closes idempotently', async ()
   expectClosed(fake);
 });
 
+test('pointer moves, clicks and scrolls go over the button socket in order', async () => {
+  const fake = fakeTv();
+  const tv = await fake.connect(HOST, { key: 'test-key' });
+  await Promise.all([tv.move(5, -7), tv.click(), tv.scroll(0, 3)]);
+  expect(fake.sockets.pointer?.sent).toEqual([
+    'type:move\ndx:5\ndy:-7\ndown:0\n\n',
+    'type:click\n\n',
+    'type:scroll\ndx:0\ndy:3\n\n',
+  ]);
+  await expect(tv.move(65, 0)).rejects.toBeInstanceOf(RangeError);
+  tv.close();
+  await tv.closed;
+});
+
 test('first pairing allows 60 seconds and ignores duplicate prompt and registration', async () => {
   const fake = fakeTv({ registration: 'prompt', duplicate: true });
   let prompts = 0;

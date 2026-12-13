@@ -1,6 +1,6 @@
 {
   "name": "lg-webos-remote",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Control LG webOS TVs from Node.js, Bun, and the browser.",
   "type": "module",
   "exports": {
