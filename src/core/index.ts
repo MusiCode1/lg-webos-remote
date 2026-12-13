@@ -55,14 +55,13 @@ export function buildButton(name: string): string {
  * and steps of 66 or more are ignored without an error.
  */
 export const MAX_POINTER_STEP = 64;
-/** The largest total that `splitPointer` accepts in one call. */
-export const MAX_POINTER_MOVE = 500;
 
 function pointerStep(value: number, name: string): number {
-  if (!Number.isInteger(value) || Math.abs(value) > MAX_POINTER_STEP) {
-    throw new RangeError(`Expected ${name} to be an integer between -${MAX_POINTER_STEP} and ${MAX_POINTER_STEP}`);
+  const step = Number.isFinite(value) ? Math.round(value) : Number.NaN;
+  if (!(Math.abs(step) <= MAX_POINTER_STEP)) {
+    throw new RangeError(`Expected ${name} between -${MAX_POINTER_STEP} and ${MAX_POINTER_STEP}`);
   }
-  return value;
+  return step;
 }
 
 /** Moves the pointer by one step, relative to where it is. The TV keeps it inside the screen. */
@@ -77,26 +76,6 @@ export function buildClick(): string {
 
 export function buildScroll(dx: number, dy: number): string {
   return `type:scroll\ndx:${pointerStep(dx, 'dx')}\ndy:${pointerStep(dy, 'dy')}\n\n`;
-}
-
-/** Rounds a relative move and splits it into steps the TV applies. */
-export function splitPointer(dx: number, dy: number): Array<[number, number]> {
-  for (const [name, value] of [['dx', dx], ['dy', dy]] as const) {
-    if (!Number.isFinite(value) || Math.abs(value) > MAX_POINTER_MOVE) {
-      throw new RangeError(`Expected ${name} between -${MAX_POINTER_MOVE} and ${MAX_POINTER_MOVE}`);
-    }
-  }
-  const clamp = (value: number) => Math.max(-MAX_POINTER_STEP, Math.min(MAX_POINTER_STEP, value));
-  let x = Math.round(dx);
-  let y = Math.round(dy);
-  const steps: Array<[number, number]> = [];
-  do {
-    const step: [number, number] = [clamp(x), clamp(y)];
-    steps.push(step);
-    x -= step[0];
-    y -= step[1];
-  } while (x !== 0 || y !== 0);
-  return steps;
 }
 
 export function registeredKey(message: Message): string | undefined {
