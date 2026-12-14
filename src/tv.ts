@@ -8,12 +8,20 @@ export interface LaunchOptions {
   params?: Payload;
 }
 
+export interface Subscription {
+  /** The payload from the TV's first reply. */
+  readonly first: Payload;
+  unsubscribe(): void;
+}
+
 export interface Tv {
   readonly key: string;
   /** Resolves on local close, abort, or loss of the control socket. */
   readonly closed: Promise<void>;
   close(): void;
   call(uri: string, payload?: Payload): Promise<Payload>;
+  /** Resolve with the first reply and call the listener for subsequent replies. */
+  subscribe(uri: string, payload: Payload | undefined, listener: (payload: Payload) => void): Promise<Subscription>;
   press(name: string): Promise<void>;
   /** Moves the pointer by one relative step, up to ±64 on each axis. The TV ignores larger steps. */
   move(dx: number, dy: number): Promise<void>;
@@ -43,16 +51,18 @@ interface TvConnection {
   closed: Promise<void>;
   close(): void;
   request(uri: string, payload?: Payload, allowClose?: boolean): Promise<Payload>;
+  subscribe: Tv['subscribe'];
   button(text: string): Promise<void>;
 }
 
-export function createTv({ key, closed, close, request, button }: TvConnection): Tv {
+export function createTv({ key, closed, close, request, subscribe, button }: TvConnection): Tv {
   const command = async (uri: string, payload?: Payload) => { await request(`ssap://${uri}`, payload); };
   return {
     key,
     closed,
     close,
     call: (uri, payload) => request(uri, payload),
+    subscribe,
     async press(name) { await button(buildButton(name)); },
     async move(dx, dy) { await button(buildMove(dx, dy)); },
     async click() { await button(buildClick()); },

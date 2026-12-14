@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildButton, buildClick, buildMove, buildRegister, buildScroll, buildRequest, readMessage, readVolume, refusal, registeredKey } from '../src/core/index.js';
+import { buildButton, buildClick, buildMove, buildRegister, buildScroll, buildRequest, buildSubscribe, buildUnsubscribe, readMessage, readVolume, refusal, registeredKey } from '../src/core/index.js';
 
 test('registration keeps the unsigned manifest and omits an absent key', () => {
   const registration = JSON.parse(buildRegister('register-1'));
@@ -44,4 +44,14 @@ test('reads legacy and nested volume reports', () => {
   expect(readVolume({ volume: 12, muted: true })).toEqual({ volume: 12, muted: true });
   expect(readVolume({ volumeStatus: { volume: 0, muteStatus: false } })).toEqual({ volume: 0, muted: false });
   expect(readVolume({ volume: -1, mute: true })).toEqual({ volume: null, muted: true });
+});
+
+test('encodes subscribe and unsubscribe envelopes with the same id', () => {
+  expect(JSON.parse(buildSubscribe('sub-1', 'ssap://test', { test: true }))).toEqual({
+    id: 'sub-1', type: 'subscribe', uri: 'ssap://test', payload: { test: true }
+  });
+  expect(JSON.parse(buildSubscribe('sub-1', 'ssap://test'))).toEqual({
+    id: 'sub-1', type: 'subscribe', uri: 'ssap://test'
+  });
+  expect(JSON.parse(buildUnsubscribe('sub-1'))).toEqual({ id: 'sub-1', type: 'unsubscribe' });
 });

@@ -19,6 +19,13 @@ sockets.on('connection', (socket, request) => {
       return;
     }
     const message = JSON.parse(data);
+    if (message.type === 'unsubscribe') return;
+    if (message.type === 'subscribe') {
+      for (const payload of [{ subscribed: true, state: 'Active' }, { state: 'Active Standby' }]) {
+        socket.send(JSON.stringify({ id: message.id, type: 'response', payload }));
+      }
+      return;
+    }
     const response = message.type === 'register'
       ? { type: 'registered', payload: { 'client-key': 'smoke-test' } }
       : { type: 'response', payload: { socketPath: 'wss://127.0.0.1:3001/pointer' } };

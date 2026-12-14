@@ -105,7 +105,9 @@ export function fakeTv({
       } else if (request.uri === 'ssap://system/turnOff' && dropOnPowerOff) {
         queueMicrotask(() => socket.close());
       } else if (request.uri && !silent.has(request.uri)) {
-        respond(request, { type: 'response', payload: replies.get(request.uri) ?? { returnValue: true } });
+        const reply = replies.get(request.uri) ?? { returnValue: true };
+        const payload = request.type === 'subscribe' ? { subscribed: true, ...reply } : reply;
+        respond(request, { type: 'response', payload });
       }
     });
     sockets[kind] = socket;
@@ -115,6 +117,9 @@ export function fakeTv({
   return {
     clock, sockets, requests, replies, silent,
     connect: createRemote({ clock, webSocket }),
+    update(id: string, payload: Payload) {
+      sockets.control?.receive({ id, type: 'response', payload });
+    },
     accept() {
       const register = requests.find((request) => request.type === 'register')!;
       respond(register, { type: 'registered', payload: { 'client-key': 'approved-key' } });
