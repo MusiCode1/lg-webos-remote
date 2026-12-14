@@ -1,7 +1,7 @@
-import { buildRegister, buildRequest, readMessage, refusal, registeredKey, type Message, type Payload } from './core/index.js';
+import { buildRegister, buildRequest, buildSubscribe, buildUnsubscribe, readMessage, refusal, registeredKey, type Message, type Payload } from './core/index.js';
 import { PairingError, RefusedError, UnreachableError, WebOSError } from './errors.js';
 import type { Ports, Socket, SocketKind } from './ports.js';
-import { createTv, type Tv } from './tv.js';
+import { createTv, type Subscription, type Tv } from './tv.js';
 
 const CONNECT_TIMEOUT = 12_000;
 const PAIRING_TIMEOUT = 60_000;
@@ -88,6 +88,7 @@ class Connection {
   #registration?: Registration;
   #startupTimer?: () => void;
   #pending = new Map<string, Pending>();
+  #subscriptions = new Map<string, (payload: Payload) => void>();
   #sequence = 0;
   #ended = false;
   #reason: unknown;
@@ -116,6 +117,7 @@ class Connection {
       closed: this.#closed.promise,
       close: () => this.close(),
       request: (uri, payload, allowClose) => this.#request(uri, payload, allowClose),
+      subscribe: (uri, payload, listener) => this.#subscribe(uri, payload, listener),
       button: async (text) => {
         this.#ensureOpen();
         const pointer = await this.#openPointer(url);
@@ -225,13 +227,24 @@ class Connection {
     }
 
     if (!message.id || (message.type !== 'response' && message.type !== 'error')) return;
-    const pending = this.#pending.get(message.id);
-    if (!pending) return;
-    this.#pending.delete(message.id);
-    pending.cancel();
-    const denied = refusal(message);
-    if (denied) pending.reject(new RefusedError(denied));
-    else pending.resolve(message.payload ?? {});
+    const { id, payload = {} } = message;
+    const pending = this.#pending.get(id);
+    if (pending) {
+      this.#pending.delete(id);
+      pending.cancel();
+      const denied = refusal(message);
+      if (denied) pending.reject(new RefusedError(denied));
+      else pending.resolve(payload);
+    } else if (this.#subscriptions.has(id)) {
+      // Several frames may arrive together. Let consumers of the first reply run before updates.
+      queueMicrotask(() => {
+        try {
+          this.#subscriptions.get(id)?.(payload);
+        } catch (error) {
+          this.close(error);
+        }
+      });
+    }
   }
 
   #readRegistration(message: Message, registration: Registration) {
@@ -268,18 +281,46 @@ class Connection {
     this.#ensureOpen();
     const { promise, resolve, reject } = deferred<Payload>();
     const id = this.#nextId();
-    const message = buildRequest(id, uri, payload);
+    this.#sendPending(id, uri, buildRequest(id, uri, payload), { resolve, reject, allowClose });
+    return promise;
+  }
+
+  #subscribe(uri: string, payload: Payload | undefined, listener: (payload: Payload) => void): Promise<Subscription> {
+    return new Promise((resolve, reject) => {
+      this.#ensureOpen();
+      const id = this.#nextId();
+      this.#sendPending(id, uri, buildSubscribe(id, uri, payload), {
+        allowClose: false,
+        reject,
+        resolve: (first) => {
+          this.#subscriptions.set(id, listener);
+          resolve({
+            first,
+            unsubscribe: () => {
+              if (this.#subscriptions.delete(id)) this.#sendControl(buildUnsubscribe(id));
+            }
+          });
+        }
+      }, () => this.#sendControl(buildUnsubscribe(id)));
+    });
+  }
+
+  #sendPending(id: string, uri: string, message: string, pending: Omit<Pending, 'cancel'>, onTimeout?: () => void) {
     const cancel = this.ports.clock.after(this.requestTimeout, () => {
       this.#pending.delete(id);
-      reject(new UnreachableError(`The TV did not answer ${uri} within ${this.requestTimeout} ms`));
+      pending.reject(new UnreachableError(`The TV did not answer ${uri} within ${this.requestTimeout} ms`));
+      onTimeout?.();
     });
-    this.#pending.set(id, { cancel, resolve, reject, allowClose });
+    this.#pending.set(id, { ...pending, cancel });
+    this.#sendControl(message);
+  }
+
+  #sendControl(message: string) {
     try {
       this.#control!.send(message);
     } catch (cause) {
       this.close(new UnreachableError('Could not send to the control socket', { cause }));
     }
-    return promise;
   }
 
   close(reason: unknown = new UnreachableError('The connection is closed'), peerClosed = false) {
@@ -298,6 +339,7 @@ class Connection {
       else pending.reject(reason);
     }
     this.#pending.clear();
+    this.#subscriptions.clear();
     for (const socket of this.#sockets) {
       try {
         socket.close();

@@ -2,7 +2,7 @@
 
 Control an LG webOS TV over your local network. Pair once, keep the key, and use the same connection for the remote buttons, volume, apps and media.
 
-Version 0.2.0 uses ESM and TypeScript. It supports Node.js 22.12 or later, Bun, and browser builds. The Node.js entry point uses `ws`. Bun and browser builds use their native WebSocket APIs.
+The library uses ESM and TypeScript. It supports Node.js 22.12 or later, Bun, and browser builds. The Node.js entry point uses `ws`. Bun and browser builds use their native WebSocket APIs.
 
 ![The demo: a remote control, text entry, and the TV's apps](https://raw.githubusercontent.com/MusiCode1/lg-webos-remote/main/docs/demo-light.png)
 
@@ -77,6 +77,24 @@ For a command with no convenience method:
 ```js
 const inputs = await tv.call('ssap://tv/getExternalInputList');
 ```
+
+## Subscriptions
+
+Use `tv.subscribe(uri, payload, listener)` for SSAP endpoints that publish updates. For example, on TVs that support power-state updates:
+
+```js
+const power = await tv.subscribe(
+  'ssap://com.webos.service.tvpower/power/getPowerState',
+  undefined,
+  (update) => console.log(update.state)
+);
+console.log(power.first.state);
+
+// When you no longer need updates:
+power.unsubscribe();
+```
+
+The first reply resolves the subscription and later payloads reach the listener. The same timeout and refusal errors as `call()` apply to the first reply. Closing the connection ends all its subscriptions. Await `tv.closed` to detect a disconnect.
 
 ## Options and errors
 

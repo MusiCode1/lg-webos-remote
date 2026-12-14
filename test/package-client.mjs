@@ -10,6 +10,11 @@ const tv = await connect('127.0.0.1');
 try {
   assert.equal(tv.key, 'smoke-test');
   await tv.press('HOME');
+  const powerUpdate = Promise.withResolvers();
+  const power = await tv.subscribe('ssap://com.webos.service.tvpower/power/getPowerState', undefined, powerUpdate.resolve);
+  assert.deepEqual(power.first, { subscribed: true, state: 'Active' });
+  assert.deepEqual(await powerUpdate.promise, { state: 'Active Standby' });
+  power.unsubscribe();
   assert.equal(process.env.NODE_TLS_REJECT_UNAUTHORIZED, tlsBefore);
 } finally {
   tv.close();

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import type { Payload } from '../src/core/index.js';
 import { PairingError, RefusedError, UnreachableError } from '../src/errors.js';
 import { fakeTv, HOST, POINTER, settle, SOCKET_URI } from './fake.js';
 
@@ -214,6 +215,84 @@ test('a command timeout clears its timer and later calls still work', async () =
   expect(await failed).toBeInstanceOf(UnreachableError);
   expect(await tv.call('ssap://other')).toEqual({ returnValue: true });
   tv.close();
+  expectClosed(fake);
+});
+
+const POWER_URI = 'ssap://com.webos.service.tvpower/power/getPowerState';
+
+test('a subscription resolves once and receives subsequent payloads in order', async () => {
+  const fake = fakeTv();
+  fake.silent.add(POWER_URI);
+  const tv = await fake.connect(HOST);
+  const received: Payload[] = [];
+  const opening = tv.subscribe(POWER_URI, { example: true }, (payload) => received.push(payload));
+  const request = fake.requests.at(-1)!;
+  expect(request).toMatchObject({ type: 'subscribe', uri: POWER_URI, payload: { example: true } });
+  const ready = opening.then(({ first }) => received.push(first));
+  fake.update(request.id, { subscribed: true, state: 'Active' });
+  fake.update(request.id, { state: 'Active Standby' });
+  fake.update(request.id, { state: 'Screen Off' });
+  fake.update('another-id', { state: 'Suspend' });
+  await ready;
+  await settle();
+  expect(received).toEqual([
+    { subscribed: true, state: 'Active' },
+    { state: 'Active Standby' },
+    { state: 'Screen Off' }
+  ]);
+  expect(await tv.call('ssap://test')).toEqual({ returnValue: true });
+
+  const { unsubscribe } = await opening;
+  fake.update(request.id, { state: 'Suspend' });
+  unsubscribe();
+  unsubscribe();
+  fake.update(request.id, { state: 'Active' });
+  await settle();
+  expect(fake.requests.filter(({ type }) => type === 'unsubscribe')).toEqual([{ id: request.id, type: 'unsubscribe' }]);
+  expect(received).toHaveLength(3);
+  tv.close();
+  expectClosed(fake);
+});
+
+test('refused and timed out subscriptions do not receive updates', async () => {
+  const fake = fakeTv();
+  fake.replies.set(POWER_URI, { returnValue: false, errorText: 'Not supported' });
+  const tv = await fake.connect(HOST, { requestTimeout: 100 });
+  const received: Payload[] = [];
+  const listener = (payload: Payload) => received.push(payload);
+  await expect(tv.subscribe(POWER_URI, undefined, listener)).rejects.toBeInstanceOf(RefusedError);
+  fake.update(fake.requests.at(-1)!.id, { state: 'Active' });
+
+  fake.silent.add(POWER_URI);
+  const failed = failureOf(tv.subscribe(POWER_URI, undefined, listener));
+  const { id } = fake.requests.at(-1)!;
+  await fake.clock.advance(100);
+  expect(await failed).toBeInstanceOf(UnreachableError);
+  expect(fake.requests.at(-1)).toEqual({ id, type: 'unsubscribe' });
+  fake.update(id, { subscribed: true, state: 'Active' });
+  await settle();
+  expect(received).toEqual([]);
+  expect(await tv.call('ssap://test')).toEqual({ returnValue: true });
+  tv.close();
+  expectClosed(fake);
+});
+
+test('disconnect clears active subscriptions and rejects pending subscriptions', async () => {
+  const fake = fakeTv();
+  const tv = await fake.connect(HOST);
+  const received: Payload[] = [];
+  const listener = (payload: Payload) => received.push(payload);
+  const active = await tv.subscribe(POWER_URI, undefined, listener);
+  const { id } = fake.requests.at(-1)!;
+  fake.silent.add(POWER_URI);
+  const failed = failureOf(tv.subscribe(POWER_URI, undefined, listener));
+  fake.update(id, { state: 'Active' });
+  fake.sockets.control!.close();
+  expect(await failed).toBeInstanceOf(UnreachableError);
+  await tv.closed;
+  active.unsubscribe();
+  expect(received).toEqual([]);
+  expect(fake.requests.some(({ type }) => type === 'unsubscribe')).toBe(false);
   expectClosed(fake);
 });
 

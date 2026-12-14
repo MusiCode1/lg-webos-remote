@@ -45,6 +45,14 @@ export function buildRequest(id: string, uri: string, payload?: Payload): string
   return JSON.stringify({ id, type: 'request', uri, payload });
 }
 
+export function buildSubscribe(id: string, uri: string, payload?: Payload): string {
+  return JSON.stringify({ id, type: 'subscribe', uri, payload });
+}
+
+export function buildUnsubscribe(id: string): string {
+  return JSON.stringify({ id, type: 'unsubscribe' });
+}
+
 export function buildButton(name: string): string {
   if (!name || /[\r\n]/.test(name)) throw new RangeError('Expected a single button name');
   return `type:button\nname:${name}\n\n`;
