@@ -55,7 +55,12 @@ class FakeSocket {
   }
 
   receive(body: object) {
-    if (this.state === 'open') this.events.message(JSON.stringify(body));
+    if (this.state === 'open') this.deliverQueuedFrame(body);
+  }
+
+  /** Deliver a frame already queued by the transport, even after it closed. */
+  deliverQueuedFrame(body: object) {
+    this.events.message(JSON.stringify(body));
   }
 
   close(cause?: unknown) {
