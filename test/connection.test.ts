@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import fc from 'fast-check';
 import type { Payload } from '../src/core/index.js';
 import { PairingError, RefusedError, UnreachableError } from '../src/errors.js';
 import { fakeTv, HOST, POINTER, settle, SOCKET_URI } from './fake.js';
@@ -333,4 +334,63 @@ test('volume, media, app, input and capture commands work with duplicate replies
   ]);
   tv.close();
   expectClosed(fake);
+});
+
+test('interleaved SSAP replies, timeouts, unsubscribe and close respect each request lifetime', async () => {
+  const events = ['reply', 'update', 'unsubscribe', 'timeout', 'close'] as const;
+  type Event = typeof events[number];
+  async function replay(history: readonly Event[]) {
+    const fake = fakeTv();
+    const tv = await fake.connect(HOST, { requestTimeout: 100 });
+    const updates: number[] = [];
+    const subscription = await tv.subscribe(POWER_URI, undefined, (value) => updates.push(Number(value.seq)));
+    const subscriptionId = fake.requests.at(-1)!.id;
+    fake.silent.add('ssap://test');
+    const outcomes: (number | string)[] = [];
+    const call = tv.call('ssap://test').then(
+      (value) => outcomes.push(Number(value.seq)),
+      (error) => outcomes.push(error instanceof UnreachableError ? 'unreachable' : 'unexpected')
+    );
+    const callId = fake.requests.at(-1)!.id;
+    const expected: number[] = [];
+    let subscribed = true;
+    let outcome: number | string | undefined;
+    for (const [seq, event] of [...history, 'close', 'reply', 'update'].entries()) {
+      switch (event) {
+        case 'reply':
+          outcome ??= seq;
+          fake.update(callId, { seq });
+          break;
+        case 'update':
+          if (subscribed) expected.push(seq);
+          fake.update(subscriptionId, { seq });
+          break;
+        case 'unsubscribe':
+          subscribed = false;
+          subscription.unsubscribe();
+          break;
+        case 'timeout':
+          outcome ??= 'unreachable';
+          await fake.clock.advance(100);
+          break;
+        case 'close':
+          outcome ??= 'unreachable';
+          subscribed = false;
+          tv.close();
+          break;
+      }
+      await settle();
+      expect(outcomes).toEqual(outcome === undefined ? [] : [outcome]);
+      expect(updates).toEqual(expected);
+      expect(fake.clock.size).toBe(outcome === undefined ? 1 : 0);
+    }
+    await call;
+    await tv.closed;
+    expectClosed(fake);
+  }
+
+  await fc.assert(fc.asyncProperty(fc.array(fc.constantFrom(...events), { maxLength: 20 }), replay), {
+    numRuns: 100,
+    examples: [[['update', 'update', 'reply', 'reply', 'unsubscribe', 'update', 'timeout']]]
+  });
 });
