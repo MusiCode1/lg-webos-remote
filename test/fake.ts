@@ -63,6 +63,12 @@ class FakeSocket {
     this.events.message(JSON.stringify(body));
   }
 
+  /** A transport may follow an error with a second close notification. */
+  repeatClose() {
+    if (this.state !== 'closed') throw new Error('Socket must have closed first');
+    this.events.closed();
+  }
+
   close(cause?: unknown) {
     if (this.state === 'closed') return;
     this.state = 'closed';
