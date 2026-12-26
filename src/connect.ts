@@ -306,6 +306,8 @@ class Connection {
   }
 
   #sendPending(id: string, uri: string, message: string, pending: Omit<Pending, 'cancel'>, onTimeout?: () => void) {
+    // A payload getter or toJSON may have closed the session during encoding.
+    this.#ensureOpen();
     const cancel = this.ports.clock.after(this.requestTimeout, () => {
       this.#pending.delete(id);
       pending.reject(new UnreachableError(`The TV did not answer ${uri} within ${this.requestTimeout} ms`));

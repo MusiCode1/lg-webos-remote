@@ -394,3 +394,38 @@ test('interleaved SSAP replies, timeouts, unsubscribe and close respect each req
     examples: [[['update', 'update', 'reply', 'reply', 'unsubscribe', 'update', 'timeout']]]
   });
 });
+
+for (const operation of ['call', 'subscribe'] as const) {
+  for (const end of ['abort', 'close'] as const) {
+    test(`${operation} stops if the connection ends during payload encoding (${end})`, async () => {
+      const fake = fakeTv();
+      const controller = new AbortController();
+      const tv = await fake.connect(HOST, { signal: controller.signal, requestTimeout: 100 });
+      const reason = new Error('cancel during encoding');
+      const payload = {
+        toJSON() {
+          if (end === 'abort') controller.abort(reason);
+          else tv.close();
+          return { value: 1 };
+        }
+      };
+      const uri = 'ssap://test';
+      const failed = failureOf(operation === 'call'
+        ? tv.call(uri, payload)
+        : tv.subscribe(uri, payload, () => { throw new Error('unexpected update'); }));
+      await tv.closed;
+      const timers = fake.clock.size;
+      // Let a mistakenly scheduled timeout settle too, so a regression reports its cause.
+      await fake.clock.advance(100);
+      const error = await failed;
+      expect(timers).toBe(0);
+      if (end === 'abort') expect(error).toBe(reason);
+      else {
+        expect(error).toBeInstanceOf(UnreachableError);
+        expect((error as Error).message).toBe('The connection is closed');
+      }
+      expect(fake.requests.some((request) => request.uri === uri)).toBe(false);
+      expectClosed(fake);
+    });
+  }
+}

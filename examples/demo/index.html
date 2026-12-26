@@ -235,7 +235,10 @@ function show(next) {
   $('disconnect').textContent = connected ? 'Disconnect' : phase === 'off' ? 'Choose a TV' : 'Cancel';
 
   if (phase !== before?.phase || state.error !== before?.error) showError(state.error ?? '');
-  if (connected && before?.phase !== 'connected') loadApps();
+  if (phase !== before?.phase || state.host !== before?.host) {
+    appsGeneration++;
+    if (connected) loadApps(appsGeneration);
+  }
   showTvs();
   showSound(state.sound);
 }
@@ -266,10 +269,12 @@ function showSound(sound) {
   $('mute').setAttribute('aria-label', label);
 }
 
-async function loadApps() {
+let appsGeneration = 0;
+async function loadApps(generation) {
   $('apps').replaceChildren();
   try {
     const apps = await api('apps');
+    if (generation !== appsGeneration) return;
     $('apps').replaceChildren(...apps.map(({ id, title }) => {
       const button = document.createElement('button');
       button.textContent = title;
@@ -277,7 +282,7 @@ async function loadApps() {
       return button;
     }));
   } catch (error) {
-    $('apps').textContent = error.message;
+    if (generation === appsGeneration) $('apps').textContent = error.message;
   }
 }
 
