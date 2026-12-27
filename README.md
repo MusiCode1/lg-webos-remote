@@ -149,6 +149,45 @@ webOS model and firmware determine which commands and button names are available
 
 The automated tests use a simulated TV. CI also imports the packed package in Node and Bun, and builds its browser bundle.
 
+## Development checks
+
+Use a current Node 22.x release (22.14 or newer) and Bun 1.3.14 for the development checks.
+Run `npm ci`, then `npm run check`. To enable local Git checks, run `npm run hooks:install`.
+This sets the repository's hooks path for all linked worktrees and refuses to replace
+existing hooks. Each worktree needs matching dependencies. To uninstall, check that
+`git config --local core.hooksPath` prints `quality/hooks` before running
+`git config --local --unset core.hooksPath`.
+
+The commit hook checks the staged snapshot, including the core boundary. The push
+hook checks the outgoing revision with ESLint, TypeScript, dependency analysis
+and the contract tests. Keep the entry points and mutations in `quality/project.mjs`
+in sync with the package exports, binary, examples and tests. Review changes to
+the checks, test targets, exclusions and Knip inventory in `quality/baseline.json`.
+Knip lists added and removed findings separately by path, kind and symbol.
+Inspect consumers before removing exports. Unclassified files, broken tools,
+forbidden imports and failed tests stop the check.
+
+The production graph covers Node, Bun, browser, core and demo entries.
+The demo uses `readAnswer` locally. Package smoke tests use the executable
+and esbuild from a temporary consumer project. Mutation tests exercise zero
+volume, cancellation during serialization, pointer replacement and late app lists.
+
+### On-demand review
+
+From a clean checkout, run `npm run review` or set `REVIEW_BASE` to a full commit
+SHA to compare changes. CI retains `.quality-output/review.json` for 14 days.
+The report includes the Git inventory, both Knip graphs, imports, policy changes,
+mutation targets and branch coverage. Coverage measures the Bun behavior suite
+on instrumented source. Unloaded modules have zero observed hits. Compiled
+JavaScript is tested separately. HTML scripts and external clients are outside
+the instrumented graph.
+
+Review the recorded commit alongside the report. Trace decisions from each entry
+to observable effects, including cancellation, failure, late replies and cleanup.
+Check moved files, duplicate decisions and ignored core outputs. Document a call
+path, counterexample, expected and actual effects, control and regression test
+for each confirmed issue. The command runs locally and calls no model.
+
 ## License
 
 MIT

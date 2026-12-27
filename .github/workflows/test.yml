@@ -1,12 +1,38 @@
 name: Test
 on:
   push:
-    branches: [main]
+    branches: [main, test/ssap-event-order]
   pull_request:
 permissions:
   contents: read
 jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run quality:ci
+        env:
+          REVIEW_BASE: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quality-review
+          path: .quality-output/review.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
   test:
+    needs: quality
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

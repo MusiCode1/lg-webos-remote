@@ -1,0 +1,10 @@
+{
+  "all": [
+    ["package.json", "devDependencies", "esbuild"],
+    ["test/fake.ts", "exports", "fakeClock"],
+    ["test/package-smoke.mjs", "binaries", "lg-webos-remote"]
+  ],
+  "production": [
+    ["examples/demo/find.mjs", "exports", "readAnswer"]
+  ]
+}

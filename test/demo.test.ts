@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-// @ts-ignore The demo is plain JavaScript.
 import { readAnswer } from '../examples/demo/find.mjs';
 
 const answer = (...lines: string[]) => ['HTTP/1.1 200 OK', ...lines, '', ''].join('\r\n');
