@@ -151,7 +151,7 @@ The automated tests use a simulated TV. CI also imports the packed package in No
 
 ## Development checks
 
-Use a current Node 22.x release (22.14 or newer) and Bun 1.3.14 for the development checks.
+Use a current Node 22.x release (22.18 or newer) and Bun 1.3.14 for the development checks.
 Run `npm ci`, then `npm run check`. To enable local Git checks, run `npm run hooks:install`.
 This sets the repository's hooks path for all linked worktrees and refuses to replace
 existing hooks. Each worktree needs matching dependencies. To uninstall, check that
